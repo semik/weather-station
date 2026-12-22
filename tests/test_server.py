@@ -309,6 +309,9 @@ class TransportTests(unittest.TestCase):
     def test_fragmented_frame_and_retry(self):
         self.run_check("receive")
 
+    def test_battery_median_and_divider(self):
+        self.run_check("battery")
+
     def run_check(self, name):
         with tempfile.TemporaryDirectory() as tmp:
             exe = str(Path(tmp)/name)

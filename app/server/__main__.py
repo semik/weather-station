@@ -12,10 +12,11 @@ from pathlib import Path
 from PIL import Image
 
 from . import frames
+from .battery import BatteryMonitor
 from .source import Cache, HomeAssistant, validate
 
 
-def handler(config, cache):
+def handler(config, cache, battery=None):
     token = config["display_token"]
     basic = base64.b64encode(("display:" + token).encode()).decode()
     render_lock = threading.Lock()
@@ -47,6 +48,9 @@ def handler(config, cache):
                     hmac.compare_digest(auth, ("Basic " + basic).encode())):
                 return self.reply(401)
             now = int(time.time())
+            if battery and self.path == "/frame.bin":
+                battery.receive(self.headers.get("X-WS-Battery-MV", ""),
+                                self.headers.get("X-WS-Battery-ID", ""), now)
             data, missing, stale = cache.snapshot(now)
             ready = len(missing) < 6
             mode = config["mode"]
@@ -56,6 +60,7 @@ def handler(config, cache):
                 state = dict(ready=ready, missing=missing, stale=stale, mode=mode,
                              sensor_minutes=config["sensor_minutes"],
                              partial_sensor_updates=partial, full_refresh_minutes=minutes)
+                state["battery"] = battery.health(now) if battery else {"enabled": False}
                 return self.reply(200 if ready else 503, json.dumps(state).encode(),
                                   "application/json")
             if not ready:
@@ -92,14 +97,19 @@ def handler(config, cache):
 def main():
     config = json.loads(Path("/data/options.json").read_text())
     validate(config)
-    cache = Cache(config, HomeAssistant(os.environ["SUPERVISOR_TOKEN"]), "/data/weather.json")
-    threading.Thread(target=cache.run, daemon=True).start()
     logging.basicConfig(level=logging.INFO)
+    api = HomeAssistant(os.environ["SUPERVISOR_TOKEN"])
+    cache = Cache(config, api, "/data/weather.json")
+    threading.Thread(target=cache.run, daemon=True).start()
+    battery = None
+    if config["battery_reporting"]:
+        battery = BatteryMonitor(config, api, "/data/battery.json")
+        threading.Thread(target=battery.run, daemon=True).start()
     logging.info("Weather Station on port 8099, mode %s, sensor_minutes=%d, "
                  "partial_sensor_updates=%s, full_refresh_minutes=%d",
                  config["mode"], config["sensor_minutes"], config["partial_sensor_updates"],
                  config["full_refresh_minutes"])
-    with ThreadingHTTPServer(("0.0.0.0", 8099), handler(config, cache)) as server:
+    with ThreadingHTTPServer(("0.0.0.0", 8099), handler(config, cache, battery)) as server:
         server.serve_forever()
 
 

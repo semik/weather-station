@@ -21,6 +21,16 @@ def validate(config):
     # Older installs can have an options.json without these keys.
     config.setdefault("partial_sensor_updates", False)
     config.setdefault("full_refresh_minutes", 6)
+    config.setdefault("battery_reporting", False)
+    low = config.setdefault("battery_low_percent", 20)
+    recovery = config.setdefault("battery_recovery_percent", 30)
+    prefix = config.setdefault("mqtt_discovery_prefix", "homeassistant")
+    if not isinstance(config["battery_reporting"], bool):
+        raise ValueError("Invalid battery_reporting")
+    if type(low) is not int or type(recovery) is not int or not 0 <= low < recovery <= 100:
+        raise ValueError("Set the battery recovery percentage above the low threshold")
+    if not isinstance(prefix, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", prefix):
+        raise ValueError("Invalid MQTT discovery prefix")
     if not isinstance(config["partial_sensor_updates"], bool):
         raise ValueError("Invalid partial_sensor_updates")
     if type(config["full_refresh_minutes"]) is not int or not 2 <= config["full_refresh_minutes"] <= 30:

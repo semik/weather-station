@@ -9,6 +9,7 @@
 #include "schedule.h"
 #include "sensors.h"
 #include "receive.h"
+#include "battery.h"
 
 // ESPink 3.6. The panel driver already treats BUSY as active low.
 constexpr int CS=10, DC=48, RST=45, PANEL_BUSY=38, CLOCK_PIN=12, MOSI_PIN=11;
@@ -198,7 +199,20 @@ bool receive(WiFiClient &client, uint8_t *out, size_t count, const char *stage) 
   return !result.error;
 }
 
-Failure download(Header &h, RefreshPolicy &policy) {
+unsigned measureBattery() {
+  constexpr int pin=9;
+  analogSetPinAttenuation(pin,ADC_11db);
+  uint32_t samples[16];
+  for (auto &sample : samples) {
+    sample=analogReadMilliVolts(pin);
+    delay(2);
+  }
+  unsigned mv=batteryMillivolts(samples);
+  report("battery %u mV (divider ADC %u mV)",mv,unsigned((samples[7]+samples[8])/2));
+  return mv;
+}
+
+Failure download(Header &h, RefreshPolicy &policy, unsigned battery, const char *sampleId) {
   WiFiClient client;
   HTTPClient http;
   http.setConnectTimeout(5000);
@@ -208,6 +222,10 @@ Failure download(Header &h, RefreshPolicy &policy) {
   const char *keys[]={"X-WS-Partial-Sensors","X-WS-Full-Minutes"};
   http.collectHeaders(keys,2);
   http.addHeader("X-WS-Refresh","1");
+  if (battery>=2500 && battery<=4500) {
+    http.addHeader("X-WS-Battery-MV",String(battery));
+    http.addHeader("X-WS-Battery-ID",sampleId);
+  }
   http.addHeader("Authorization",String("Bearer ")+config.token);
   int code=http.GET();
   report("HTTP %d bytes=%d",code,http.getSize());
@@ -230,6 +248,8 @@ Failure download(Header &h, RefreshPolicy &policy) {
 }
 
 Failure fetch(Header &h, RefreshPolicy &policy) {
+  // Measure with radio and panel off. Clock-only wakes never enter fetch().
+  const unsigned battery=measureBattery();
   report("Wi-Fi connecting");
   WiFi.persistent(false);
   WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
@@ -246,8 +266,10 @@ Failure fetch(Header &h, RefreshPolicy &policy) {
     return {"Wi-Fi status",int(WiFi.status())};
   }
   report("Wi-Fi connected RSSI=%d",WiFi.RSSI());
-  // Every request starts at byte zero since the snapshot may have changed.
-  return fetchFrame([&h,&policy]() { return download(h,policy); }, [](Failure failed) {
+  // Reuse one ID and reading if the transfer has to restart from byte zero.
+  char sampleId[17];
+  snprintf(sampleId,sizeof(sampleId),"%08x%08x",unsigned(esp_random()),unsigned(esp_random()));
+  return fetchFrame([&]() { return download(h,policy,battery,sampleId); }, [](Failure failed) {
     if (WiFi.status()!=WL_CONNECTED) return false;
     report("retry after %s code=%d",failed.stage,failed.detail);
     delay(250);
@@ -369,10 +391,10 @@ void setup() {
   bool full=reason!=nullptr;
   unsigned current=localClock(saved.base.mode==GRAY4 ? saved.base.epoch : shownAt);
   if (full || readingsChanged || current!=saved.previous) {
-    report("mode %u, %04u, %s reason=%s prior_partials=%u battery ADC %u mV",
+    report("mode %u, %04u, %s reason=%s prior_partials=%u",
            saved.base.mode,current,full ? "full":"partial",
            full ? reason : (readingsChanged ? "clock+sensors":"clock"),
-           saved.history.partials,analogReadMilliVolts(9));
+           saved.history.partials);
     if (!show(current,full,readingsChanged && !full ? &sensorDelta : nullptr)) {
       report("check panel power, pins and BUSY");
       saved.magic=0;

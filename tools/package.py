@@ -6,11 +6,12 @@ root = Path(__file__).resolve().parents[1]
 app = ["__init__.py", ".dockerignore", "config.yaml", "Dockerfile", "requirements.txt", "DOCS.md",
        "renderer/__init__.py", "renderer/render.py", "renderer/icons.py", "renderer/sample.json",
        "renderer/fonts/OFL.txt", "renderer/fonts/Manrope.ttf", "server/__init__.py",
-       "server/source.py", "server/frames.py", "server/__main__.py"]
+       "server/source.py", "server/frames.py", "server/battery.py", "server/__main__.py"]
 project = ["README.md", ".gitignore", "requirements.txt", "render.py", "firmware/platformio.ini",
            "firmware/partitions.csv", "firmware/include/digits.h", "firmware/include/frame.h",
            "firmware/include/schedule.h", "firmware/include/receive.h", "firmware/include/sensors.h",
-           "firmware/src/main.cpp", "tests/check_sensors.cpp",
+           "firmware/src/main.cpp", "firmware/include/battery.h", "tests/check_sensors.cpp",
+           "tests/check_battery.cpp", "tests/test_battery.py",
            "tools/digits.py", "tools/dump_icons.py", "tools/merge.py", "tests/check_receive.cpp",
            "tools/package.py", "tools/monitor.py", "tools/provision.py", "tests/__init__.py", "tests/test_render.py",
            "tests/test_server.py", "tests/check_frame.cpp", "tests/check_schedule.cpp",

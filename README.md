@@ -4,7 +4,7 @@ For **LaskaKit ESPink v3.6, ESP32-S3, GDEY075T7**. The 480 × 800 portrait dashb
 
 ![Mixed mode full refresh with sample readings](output/gray4-portrait.png)
 
-Version 1.2.0 adds optional differential sensor updates and a configurable full-refresh interval. For an existing installation, [update the HA app](app/DOCS.md#updating-the-local-app-to-120), [flash the application-only firmware](#update-an-existing-weather-station), then [enable five-minute readings](app/DOCS.md#five-minute-readings). The original behavior is the default.
+Version 1.3.0 adds optional MQTT battery sensors and a persistent low-battery notification. For an existing installation, [update the HA app](app/DOCS.md#updating-the-local-app-to-130), [flash the application-only firmware](#update-an-existing-weather-station), then [enable battery reporting](app/DOCS.md#battery-reporting). Your [sensor and refresh settings](app/DOCS.md#five-minute-readings) can stay unchanged.
 
 ## First install the Home Assistant app
 
@@ -44,7 +44,7 @@ python3 -m venv .venv
 .venv/bin/python tools/provision.py /dev/ttyUSB0 192.168.1.50
 ```
 
-5. Expect a first full refresh after the board connects. USB UART logs at 115200 show HTTP status, mode (0 live, 1 pattern, 2 gray4, 3 mixed), refresh type and raw battery-divider millivolts. These are ADC values, not battery percentages. On a manual reset the setup window is four seconds if configured. Timer wakes skip the setup window.
+5. Expect a first full refresh after the board connects. USB UART logs at 115200 show HTTP status, mode (0 live, 1 pattern, 2 gray4, 3 mixed), refresh type and battery voltage. Network wakes report both battery and divider millivolts. On a manual reset the setup window is four seconds if configured. Timer wakes skip the setup window.
 
 ### Diagnose an unchanged screen after SAVED
 
@@ -131,13 +131,17 @@ All GET requests use either HTTP Basic with username `display` or a Bearer token
 
 | Path | Response |
 |---|---|
-| `/health` | JSON readiness, missing and stale fields, active mode, sensor interval and configured refresh settings |
+| `/health` | JSON readiness, missing and stale fields, mode, sensor interval, refresh settings and battery diagnostics |
 | `/preview.png` | Portrait view with clock |
 | `/display.png` | Native CCW preview with clock |
 | `/frame.bin` | Clock-free native base image and UTC timestamp for the device |
 
 The little-endian header `<4sBBHIII` holds WST1 magic, mode, polling minutes, reserved zero, Unix seconds, payload length and payload CRC32. Rows use high bits first. Monochrome uses 48,000 bytes and grayscale uses 96,000 bytes. Zero means black. The ESP32 stamps its own glyphs in the 128 × 416 rectangle at (16, 32). Changed base images rotate through 20 flash slots. The previous time, slot and counters live in RTC memory between sleeps. The CCW clock image is rebuilt into controller memory on each wake.
 
-Firmware 1.2.0 sends `X-WS-Refresh: 1` on `/frame.bin`. For minute-clock modes the app replies with `X-WS-Partial-Sensors` (0 or 1) and `X-WS-Full-Minutes` (2–30). Missing or invalid settings select the original clock-only partial updates and a six-minute interval. Legacy clients receive the original frame. With the new settings enabled, PNG previews show the sensor rendering used by the new firmware.
+Firmware 1.3.0 samples GPIO 9 sixteen times before enabling Wi-Fi or the display, applies the [LaskaKit divider factor](https://github.com/LaskaKit/ESPink/blob/main/README.md) of 1.769388 to the median and sends `X-WS-Battery-MV` with `X-WS-Battery-ID` on authenticated frame requests. Readings outside 2500–4500 mV are omitted. Each network wake has a random 16-digit hexadecimal ID shared by its retries. The app ignores these headers when reporting is disabled.
+
+When enabled, a separate worker stores the last sample and alert state in `/data/battery.json`. It sends retained discovery to `homeassistant/device/weather_station_espink/config` at startup, after MQTT errors and every six hours. Fresh measurements go to `weather_station/espink/battery` without retention. Failed HA service calls are retried in the background. No additional ESPink connection or screen refresh is required.
+
+Firmware 1.2.0 and later sends `X-WS-Refresh: 1` on `/frame.bin`. For minute-clock modes the app replies with `X-WS-Partial-Sensors` (0 or 1) and `X-WS-Full-Minutes` (2–30). Missing or invalid settings select the original clock-only partial updates and a six-minute interval. Legacy clients receive the original frame. With the new settings enabled, PNG previews show the sensor rendering used by the new firmware.
 
 The firmware compares incoming pixels with the verified previous flash slot. Only changes confined to the two monochrome sensor windows can use the differential path. It saves 6,912 bytes of old sensor pixels, loads the previous clock and readings into both controller planes, then writes the new clock and readings to one plane before a single refresh. A change elsewhere forces a full refresh.

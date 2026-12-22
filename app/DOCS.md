@@ -28,7 +28,7 @@ For example, at 14:17 a healthy `gray4` screen can still show **STAV K 14:15** u
 
 ## Five-minute readings
 
-Update the app and firmware to 1.2.0 first. In Configuration, keep the existing entity IDs and token. Start with these settings.
+Use app and firmware 1.2.0 or later. In Configuration, keep the existing entity IDs and token. Start with these settings.
 
 ```yaml
 mode: mixed
@@ -56,7 +56,34 @@ Each six-hour column sums the available hourly precipitation in mm, including wa
 
 Under **DALŠÍ DNY**, the three rows start tomorrow. Each shows the provider's full-day precipitation total between the icon and the temperatures. Both sections leave zero or unavailable amounts blank. A probability alone cannot tell us the amount.
 
-## Updating the local app to 1.2.0
+## Battery reporting
+
+This feature supports one ESPink per app. Install app and firmware 1.3.0. In **Settings → Devices & services → MQTT**, confirm that Home Assistant is connected to the broker and discovery is enabled. Keep the existing Weather Station settings and change only these options. Save and restart the app.
+
+```yaml
+battery_reporting: true
+battery_low_percent: 20
+battery_recovery_percent: 30
+mqtt_discovery_prefix: homeassistant
+```
+
+Reporting defaults to off. Use the same discovery prefix as your MQTT integration. The app uses Home Assistant's [mqtt.publish action](https://www.home-assistant.io/integrations/mqtt/) through Supervisor. Broker credentials stay in Home Assistant. The panel layout and Wi-Fi schedule stay unchanged.
+
+Find **Weather Station ESPink** under MQTT devices. The first state arrives after the next display connection. Home Assistant can assign a different entity ID if the suggested one is already taken.
+
+| Default entity | What it shows |
+|---|---|
+| `sensor.espink_battery_voltage` | Battery voltage in V, calculated from GPIO 9 |
+| `sensor.espink_battery` | Estimated charge in percent for the kit's 1S2P Li-ion pack |
+| `binary_sensor.espink_battery_low` | On while the low-battery alert is active |
+
+Two successive fresh readings at or below 20% trigger one Czech [persistent notification](https://www.home-assistant.io/integrations/persistent_notification/). Download retries reuse the same sample ID. The notification clears at 30% or higher. Customize both thresholds together, keeping recovery above the low threshold. Alert processing is independent of MQTT delivery.
+
+The estimate interpolates between 3.30 V (0%), 3.60 V (10%), 3.70 V (20%), 3.80 V (50%), 4.00 V (80%) and 4.20 V (100%). These are approximate points. USB charging, temperature, cell condition and measurement error affect the estimate. Check voltage history after unplugging USB and observe several days of battery use before adjusting thresholds.
+
+Check the `battery` section of `/health`. It includes voltage, percentage, low status, last report time in UTC, staleness, notification delivery status and MQTT status. A missing measurement is unknown. A stale measurement remains visible here with `stale` true. MQTT entities expire after three sensor intervals or 15 minutes, whichever is longer. Turning reporting off stops updates. Previously discovered entities can remain in HA as unavailable.
+
+## Updating the local app to 1.3.0
 
 Copy `weather-station-ha.zip` to `~/local_apps` on HA OS. Run these commands in the HA terminal to replace the app source and request an in-place update with a backup.
 
@@ -69,10 +96,12 @@ ha apps update local_weather_station --backup
 ha apps info local_weather_station | grep -E '^(version|state):'
 ```
 
-Expect version `1.2.0` and state `started`. Check `/health` and `/preview.png` on port 8099. Keep your existing settings and token. Older firmware continues to receive the original images. To use the new refresh options, install the matching firmware using the application-only update in the project README. The new firmware also works with app 1.1.2 using the original refresh behavior.
+Expect version `1.3.0` and state `started`. Check `/health` and `/preview.png` on port 8099. Keep your existing settings and token. Older firmware continues to receive images without reporting voltage. For battery reporting, install the matching firmware using the application-only update in the project README.
 
 ## Troubleshooting
 
+- If `battery.last_seen` stays empty, check reporting is enabled, firmware 1.3.0 is installed and the ESPink has made a network request. Browser previews never report a battery sample. Look for `WS battery` on USB.
+- If `battery.mqtt_status` shows `error`, check the HA MQTT integration and app logs. `discovery_sent` and `published` mean the HA service call succeeded. To verify delivery, listen to `weather_station/espink/battery` in the MQTT integration during a sync. A mismatched discovery prefix can prevent registration even when readings arrive.
 - If the configuration form disagrees with the running app, check `/health` on port 8099 and the most recent startup line. Reload the HA page and check the saved options in the YAML editor before saving anything. The source `config.yaml` contains installation defaults. A new mode reaches the panel on its next successful download.
 - **401** indicates incorrect display credentials. In a browser, clear the stored HTTP login if the token changed.
 - **503** indicates no usable data yet. Wait for HA startup and check entity IDs and app logs. Errors are retried every minute.
