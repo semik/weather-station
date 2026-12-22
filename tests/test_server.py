@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from app.renderer.render import ROOT, local_time
 from app.server import frames
@@ -86,9 +86,64 @@ class AppTests(unittest.TestCase):
 
     def test_validate(self):
         validate(self.config)
-        for override in [dict(weather="../config"), dict(mode="bad"), dict(display_token="")]:
+        self.assertIs(self.config["partial_sensor_updates"], False)
+        self.assertEqual(self.config["full_refresh_minutes"], 6)
+        for override in [dict(weather="../config"), dict(mode="bad"), dict(display_token=""),
+                         dict(partial_sensor_updates="false"), dict(full_refresh_minutes=1),
+                         dict(full_refresh_minutes=31), dict(full_refresh_minutes=2.5)]:
             with self.assertRaises(ValueError):
                 validate({**self.config, **override})
+
+    def test_partial_refresh_negotiation(self):
+        self.config.update(mode="mixed", sensor_minutes=5, partial_sensor_updates=True,
+                           full_refresh_minutes=20)
+        validate(self.config)
+        self.cache.poll(NOW)
+        http = self.start(handler(self.config, self.cache), ThreadingHTTPServer)
+
+        def get(path, capable=False):
+            headers = {"Authorization": "Bearer " + TOKEN}
+            if capable:
+                headers["X-WS-Refresh"] = "1"
+            req = Request(f"http://127.0.0.1:{http.server_port}/"+path, headers=headers)
+            with urlopen(req, timeout=3) as response:
+                return response.headers, response.read()
+
+        with patch("app.server.__main__.time.time", return_value=NOW):
+            state = json.loads(get("health")[1])
+            self.assertTrue(state["partial_sensor_updates"])
+            self.assertEqual((state["sensor_minutes"], state["full_refresh_minutes"]), (5, 20))
+            old_headers, old_packet = get("frame.bin")
+            headers, packet = get("frame.bin", True)
+            preview = Image.open(io.BytesIO(get("preview.png")[1]))
+            self.assertNotIn("X-WS-Full-Minutes", old_headers)
+            self.assertEqual(headers["X-WS-Partial-Sensors"], "1")
+            self.assertEqual(headers["X-WS-Full-Minutes"], "20")
+            self.assertEqual(len(packet), 96020)
+            self.assertEqual(packet, frames.packed(preview.transpose(Image.Transpose.ROTATE_90),
+                                                   "mixed", 5, NOW))
+            with Image.open(BASE / "output/gray4-ccw.png") as original:
+                self.assertEqual(old_packet, frames.packed(original, "mixed", 5, NOW))
+            self.assertNotEqual(old_packet, packet)
+            self.config.update(partial_sensor_updates=False)
+            headers, disabled = get("frame.bin", True)
+            self.assertEqual(headers["X-WS-Partial-Sensors"], "0")
+            self.assertEqual(disabled, old_packet)
+            self.config.update(mode="gray4", partial_sensor_updates=True)
+            headers, snapshot = get("frame.bin", True)
+            self.assertNotIn("X-WS-Partial-Sensors", headers)
+            self.assertEqual(snapshot, get("frame.bin")[1])
+
+    def test_five_minute_sensor_poll(self):
+        self.config.update(sensor_minutes=5)
+        with patch.object(self.cache.api, "read", wraps=self.cache.api.read) as read:
+            start = NOW//3600*3600
+            self.cache.poll(start)
+            self.cache.poll(start+284)
+            self.assertEqual(read.call_count, 6)
+            self.cache.poll(start+285)
+            self.assertEqual(read.call_count, 10)
+            self.assertEqual(self.ha.calls, ["hourly", "daily"])
 
     def test_precipitation_units_and_missing_values(self):
         self.assertAlmostEqual(precipitation({"precipitation": "0.5"}, "in")["precipitation"], 12.7)
@@ -178,6 +233,47 @@ class AppTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("g++"), "C++ compiler unavailable")
 class TransportTests(unittest.TestCase):
+    def test_sensor_reference_and_next_plane(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = str(Path(tmp)/"sensors")
+            subprocess.run(["g++", "-std=c++11", "-I", str(BASE/"firmware/include"),
+                            str(BASE/"tests/check_sensors.cpp"), "-o", exe], check=True)
+            new = dict(SAMPLE, now="2026-12-22T07:43:00+01:00",
+                       indoor={"temperature": -19.8, "humidity": 100},
+                       outdoor={"temperature": 0.1, "humidity": 5})
+            for mode in ("mixed", "live", "pattern"):
+                def packet(image):
+                    return frames.packed(image.transpose(Image.Transpose.ROTATE_90), mode, 5, NOW)
+
+                def mono(image):
+                    panel = image.transpose(Image.Transpose.ROTATE_90)
+                    return panel.convert("1", dither=Image.Dither.NONE).tobytes()
+
+                a, b = [frames.render(snapshot, mode, False, True) for snapshot in (SAMPLE, new)]
+                if mode == "mixed":
+                    original = frames.render(SAMPLE, mode, False)
+                    diff = ImageChops.difference(original, a)
+                    for box in frames.SENSOR_BOXES:
+                        self.assertEqual({v for _, v in a.crop(box).getcolors()}, {0, 255})
+                        self.assertIsNotNone(diff.crop(box).getbbox())
+                        diff.paste(0, box)
+                    self.assertIsNone(diff.getbbox())
+                    self.assertEqual({v for _, v in a.getcolors()}, {0, 85, 170, 255})
+                    # Grayscale sensor edges from the previous release require a full refresh.
+                    result = subprocess.run([exe], input=packet(original)+packet(b))
+                    self.assertEqual(result.returncode, 2)
+
+                pair = packet(a) + packet(b)
+                self.assertEqual(subprocess.check_output([exe], input=pair), mono(a)+mono(b))
+                broken = bytearray(pair)
+                broken[66] ^= 1
+                self.assertEqual(subprocess.run([exe], input=broken).returncode, 1)
+                # Date, center divider, forecast and last byte of frame must all veto partial.
+                for pos in [(100, 160), (240, 300), (75, 460), (0, 799)]:
+                    changed = b.copy()
+                    changed.putpixel(pos, 0 if changed.getpixel(pos) else 255)
+                    self.assertEqual(subprocess.run([exe], input=packet(a)+packet(changed)).returncode, 2)
+
     def test_firmware_pixel_equivalence(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = str(Path(tmp)/"decode")
@@ -222,6 +318,22 @@ class TransportTests(unittest.TestCase):
 
 
 class USBTests(unittest.TestCase):
+    def test_follow_across_sleep(self):
+        try:
+            from tools import monitor
+        except ImportError:
+            self.skipTest("pyserial unavailable")
+        with patch.object(monitor.serial, "Serial") as port, patch("builtins.print") as output, \
+             patch.object(monitor.time, "sleep"):
+            port.return_value.__enter__.return_value.readline.side_effect = [
+                b"boot\n", b"WS sleep 59 seconds\n", monitor.serial.SerialException("disconnect"),
+                b"WS mode 3, 1045, partial reason=clock+sensors\n", KeyboardInterrupt()]
+            with self.assertRaises(KeyboardInterrupt):
+                monitor.monitor("/dev/ttyACM1", follow=True)
+            self.assertEqual(port.call_count, 2)
+            self.assertIn("clock+sensors", str(output.call_args_list))
+            self.assertNotIn("Tap RESET", str(output.call_args_list))
+
     def test_setup_only_sends_credentials_on_ready(self):
         from tools.provision import provision, payload
         from unittest.mock import Mock, patch

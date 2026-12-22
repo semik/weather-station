@@ -18,6 +18,13 @@ MODES = ("live", "pattern", "gray4", "mixed")
 
 
 def validate(config):
+    # Older installs can have an options.json without these keys.
+    config.setdefault("partial_sensor_updates", False)
+    config.setdefault("full_refresh_minutes", 6)
+    if not isinstance(config["partial_sensor_updates"], bool):
+        raise ValueError("Invalid partial_sensor_updates")
+    if type(config["full_refresh_minutes"]) is not int or not 2 <= config["full_refresh_minutes"] <= 30:
+        raise ValueError("Invalid full_refresh_minutes")
     for name in (*SENSORS, "weather"):
         domain = "weather" if name == "weather" else "sensor"
         if not re.fullmatch(domain + r"\.[a-z0-9_]+", config[name]):

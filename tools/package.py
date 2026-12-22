@@ -9,7 +9,8 @@ app = ["__init__.py", ".dockerignore", "config.yaml", "Dockerfile", "requirement
        "server/source.py", "server/frames.py", "server/__main__.py"]
 project = ["README.md", ".gitignore", "requirements.txt", "render.py", "firmware/platformio.ini",
            "firmware/partitions.csv", "firmware/include/digits.h", "firmware/include/frame.h",
-           "firmware/include/schedule.h", "firmware/include/receive.h", "firmware/src/main.cpp",
+           "firmware/include/schedule.h", "firmware/include/receive.h", "firmware/include/sensors.h",
+           "firmware/src/main.cpp", "tests/check_sensors.cpp",
            "tools/digits.py", "tools/dump_icons.py", "tools/merge.py", "tests/check_receive.cpp",
            "tools/package.py", "tools/monitor.py", "tools/provision.py", "tests/__init__.py", "tests/test_render.py",
            "tests/test_server.py", "tests/check_frame.cpp", "tests/check_schedule.cpp",

@@ -27,11 +27,13 @@ def handler(config, cache):
             # Neither request paths nor credentials belong in the app log.
             pass
 
-        def reply(self, code, body=b"", content_type="text/plain"):
+        def reply(self, code, body=b"", content_type="text/plain", headers=()):
             self.send_response(code)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            for name, value in headers:
+                self.send_header(name, value)
             if code == 401:
                 self.send_header("WWW-Authenticate", 'Basic realm="Weather Station"')
             self.end_headers()
@@ -47,28 +49,39 @@ def handler(config, cache):
             now = int(time.time())
             data, missing, stale = cache.snapshot(now)
             ready = len(missing) < 6
+            mode = config["mode"]
+            partial = config.get("partial_sensor_updates", False)
+            minutes = config.get("full_refresh_minutes", 6)
             if self.path == "/health":
-                state = dict(ready=ready, missing=missing, stale=stale, mode=config["mode"],
-                             sensor_minutes=config["sensor_minutes"])
+                state = dict(ready=ready, missing=missing, stale=stale, mode=mode,
+                             sensor_minutes=config["sensor_minutes"],
+                             partial_sensor_updates=partial, full_refresh_minutes=minutes)
                 return self.reply(200 if ready else 503, json.dumps(state).encode(),
                                   "application/json")
             if not ready:
                 return self.reply(503, b"Waiting for Home Assistant data")
-            mode = config["mode"]
+            # Legacy clients receive the original WST1 image, including gray text edges.
+            capable = self.headers.get("X-WS-Refresh") == "1"
+            preview = self.path != "/frame.bin"
             # The renderer shares cached font objects. Keep client I/O outside the lock.
             with render_lock:
-                image = frames.render(data, mode, bool(missing or stale))
+                image = frames.render(data, mode, bool(missing or stale),
+                                      partial and (preview or capable))
             if self.path == "/preview.png":
                 return self.reply(200, frames.png(image), "image/png")
             panel = image.transpose(Image.Transpose.ROTATE_90)
             if self.path == "/display.png":
                 return self.reply(200, frames.png(panel), "image/png")
             payload = frames.packed(panel, mode, config["sensor_minutes"], now)
+            headers = ()
+            if capable and mode != "gray4":
+                headers = (("X-WS-Partial-Sensors", "1" if partial else "0"),
+                           ("X-WS-Full-Minutes", str(minutes)))
             # Allow the ESPink time to drain its receive window. Keep the
             # shorter request timeout for idle browsers and unauthenticated clients.
             self.connection.settimeout(25)
             try:
-                self.reply(200, payload, "application/octet-stream")
+                self.reply(200, payload, "application/octet-stream", headers)
             except (TimeoutError, ConnectionError) as exc:
                 logging.warning("Frame send interrupted (%s, mode %s, expected %d bytes)",
                                 type(exc).__name__, mode, len(payload))
@@ -82,8 +95,10 @@ def main():
     cache = Cache(config, HomeAssistant(os.environ["SUPERVISOR_TOKEN"]), "/data/weather.json")
     threading.Thread(target=cache.run, daemon=True).start()
     logging.basicConfig(level=logging.INFO)
-    logging.info("Weather Station on port 8099, mode %s, sensor_minutes=%d",
-                 config["mode"], config["sensor_minutes"])
+    logging.info("Weather Station on port 8099, mode %s, sensor_minutes=%d, "
+                 "partial_sensor_updates=%s, full_refresh_minutes=%d",
+                 config["mode"], config["sensor_minutes"], config["partial_sensor_updates"],
+                 config["full_refresh_minutes"])
     with ThreadingHTTPServer(("0.0.0.0", 8099), handler(config, cache)) as server:
         server.serve_forever()
 

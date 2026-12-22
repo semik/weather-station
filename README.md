@@ -4,7 +4,7 @@ For **LaskaKit ESPink v3.6, ESP32-S3, GDEY075T7**. The 480 × 800 portrait dashb
 
 ![Mixed mode full refresh with sample readings](output/gray4-portrait.png)
 
-Version 1.1.2 shows precipitation in mm for both the four six-hour periods and the next three days. Periods start with the current block in Prague time. Daily totals come directly from the provider's daily forecast. [Update the app in place](app/DOCS.md#updating-the-local-app-to-112) without reflashing the ESPink.
+Version 1.2.0 adds optional differential sensor updates and a configurable full-refresh interval. For an existing installation, [update the HA app](app/DOCS.md#updating-the-local-app-to-120), [flash the application-only firmware](#update-an-existing-weather-station), then [enable five-minute readings](app/DOCS.md#five-minute-readings). The original behavior is the default.
 
 ## First install the Home Assistant app
 
@@ -56,6 +56,8 @@ curl --noproxy '*' -u display -sS --max-time 10 -o /dev/null -w 'HTTP %{http_cod
 
 Expect HTTP 200 and 48020 bytes for live/pattern, 96020 for gray4/mixed. A laptop test does not verify connectivity from the ESP32.
 
+### Update an existing Weather Station
+
 **For an ESPink already flashed with this project's USB image only**, the following update preserves the NVS settings, partition table and bootloader. The application-only image goes at `0x10000`. Never use the full image at that offset. Use your actual serial port in place of `/dev/ttyACM1`.
 
 ```sh
@@ -91,8 +93,9 @@ Only on the same board, use the complete verified backup. This replaces the weat
 
 - Verify Czech labels, the top of the clock, the 24-hour time, four readings and seven forecast slots. The server and device use Prague daylight saving rules.
 - In live mode observe seven consecutive minute changes. Only the changing digits should visibly move between full refreshes. The [manufacturer](https://www.good-display.com/product/396.html) recommends a full refresh after five partial operations. This means a visible flash about every six minutes, and possibly sooner on changed weather data or connection status.
-- Try mixed mode. Compare the gray low temperatures, clouds and separators after the first and fifth minute. The [driver lists mixed-mode limitations](https://github.com/ZinggJM/GxEPD2_4G/blob/master/examples/GxEPD2_4G_MixedExample/GxEPD2_4G_MixedExample_display_selection.h#L594-L596). The experiment restores matching monochrome reference planes after sleep and changes the clock only. The physical result remains unverified.
-- Interrupt the app for one network check. Confirm the × marker on the cached dashboard and recovery after restarting the app. A cold boot without a network time source leaves the previous image untouched until a valid frame arrives.
+- Try mixed mode. Compare the gray low temperatures, clouds and separators after the first and fifth minute. The [driver lists mixed-mode limitations](https://github.com/ZinggJM/GxEPD2_4G/blob/master/examples/GxEPD2_4G_MixedExample/GxEPD2_4G_MixedExample_display_selection.h#L594-L596). Inspect the digits after a sensor change. The physical result remains unverified.
+- Use `python tools/monitor.py "$PORT" --follow` across timer wakes on the same USB port. Avoid RESET during the trial. A normal tick reports `partial reason=clock`, a changed reading can report `partial reason=clock+sensors`, and a periodic full refresh reports `partial-limit` or `deadline`. A changed forecast or other content reports `base-changed`. Check for `partial_sensor_updates=1` and the selected interval after a verified frame.
+- Interrupt the app for one network check. Confirm the × marker on the cached dashboard and recovery after restarting the app. A cold boot clears the cache index and may show a diagnostic screen if the download fails.
 - Run on battery for 24 hours with USB disconnected. Record voltage at the beginning and end under the same conditions, visible ghosting, clock drift and refresh behavior. The simulated schedule has 96 Wi-Fi sessions per ordinary day with default settings and no failures. Actual battery life requires measurement.
 
 ## Development
@@ -128,9 +131,13 @@ All GET requests use either HTTP Basic with username `display` or a Bearer token
 
 | Path | Response |
 |---|---|
-| `/health` | JSON readiness, missing and stale fields, active mode and sensor interval (since 1.0.1) |
+| `/health` | JSON readiness, missing and stale fields, active mode, sensor interval and configured refresh settings |
 | `/preview.png` | Portrait view with clock |
 | `/display.png` | Native CCW preview with clock |
 | `/frame.bin` | Clock-free native base image and UTC timestamp for the device |
 
 The little-endian header `<4sBBHIII` holds WST1 magic, mode, polling minutes, reserved zero, Unix seconds, payload length and payload CRC32. Rows use high bits first. Monochrome uses 48,000 bytes and grayscale uses 96,000 bytes. Zero means black. The ESP32 stamps its own glyphs in the 128 × 416 rectangle at (16, 32). Changed base images rotate through 20 flash slots. The previous time, slot and counters live in RTC memory between sleeps. The CCW clock image is rebuilt into controller memory on each wake.
+
+Firmware 1.2.0 sends `X-WS-Refresh: 1` on `/frame.bin`. For minute-clock modes the app replies with `X-WS-Partial-Sensors` (0 or 1) and `X-WS-Full-Minutes` (2–30). Missing or invalid settings select the original clock-only partial updates and a six-minute interval. Legacy clients receive the original frame. With the new settings enabled, PNG previews show the sensor rendering used by the new firmware.
+
+The firmware compares incoming pixels with the verified previous flash slot. Only changes confined to the two monochrome sensor windows can use the differential path. It saves 6,912 bytes of old sensor pixels, loads the previous clock and readings into both controller planes, then writes the new clock and readings to one plane before a single refresh. A change elsewhere forces a full refresh.

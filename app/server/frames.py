@@ -9,11 +9,16 @@ from app.renderer.render import Dashboard, font
 from .source import MODES
 
 PANEL_CLOCK = (16, 32, 144, 448)
+# Portrait rectangles, excluding the center divider and the forecast rule.
+SENSOR_BOXES = ((16, 264, 232, 392), (248, 264, 464, 392))
 HEADER = struct.Struct("<4sBBHIII")
 
 
-def render(snapshot, mode, warning):
+def render(snapshot, mode, warning, partial_sensors=False):
     image = Dashboard(mode == "live").render(snapshot)
+    if mode == "mixed" and partial_sensors:
+        for box in SENSOR_BOXES:
+            image.paste(image.crop(box).point([0]*128 + [255]*128), box)
     draw = ImageDraw.Draw(image)
     if warning:
         draw.ellipse((25, 151, 53, 179), fill=0)

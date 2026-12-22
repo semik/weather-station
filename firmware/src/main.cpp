@@ -7,18 +7,20 @@
 #include <driver/gpio.h>
 #include <gdey/GxEPD2_750_GDEY075T7.h>
 #include "schedule.h"
+#include "sensors.h"
 #include "receive.h"
 
 // ESPink 3.6. The panel driver already treats BUSY as active low.
 constexpr int CS=10, DC=48, RST=45, PANEL_BUSY=38, CLOCK_PIN=12, MOSI_PIN=11;
 constexpr gpio_num_t POWER = GPIO_NUM_47;
 constexpr int SLOT_BYTES = 24 * 4096;
-constexpr uint32_t MAGIC = 0x57454131;
+constexpr uint32_t MAGIC = 0x57454132;
 GxEPD2_750_GDEY075T7 panel(CS, DC, RST, PANEL_BUSY);
 const esp_partition_t *storage;
 // Reserve before the Wi-Fi heap becomes fragmented. The same bytes back the
 // local diagnostic screen, so even a failed download can be explained.
 static uint8_t pixels[96000];
+static SensorDelta sensorDelta;
 static uint32_t busyTicks;
 static volatile uint8_t disconnectReason;
 
@@ -46,9 +48,10 @@ void beginPanel() {
   panel.setBusyCallback(busyTick);
 }
 
-bool finishPanel(bool full) {
+bool finishPanel(bool full, bool readings=false) {
   busyTicks=0;
   if (full) panel.refresh(false);
+  else if (readings) panel.refresh(16,16,SENSOR_X+SENSOR_WIDTH-16,448);
   else panel.refresh(16,32,128,416);
   bool ok=digitalRead(PANEL_BUSY)==HIGH && busyTicks>0;
   report("panel refresh %s busy_ticks=%lu",ok ? "complete" : "no response",busyTicks);
@@ -99,7 +102,9 @@ void errorScreen(Failure error) {
 struct State {
   uint32_t magic;
   Header base;
-  unsigned previous, partials, slot;
+  unsigned previous, slot;
+  RefreshPolicy policy;
+  RefreshHistory history;
   uint32_t nextSync;
   bool offline;
 };
@@ -171,6 +176,21 @@ bool restoreFrame() {
          checksum(pixels,h.length)==h.crc;
 }
 
+// restoreFrame already verified the CRC of this slot before the download.
+// Compare the previous bytes in flash before rotating to a new slot.
+bool sensorsOnly() {
+  const void *previous=nullptr;
+  spi_flash_mmap_handle_t mapping;
+  if (esp_partition_mmap(storage,saved.slot*SLOT_BYTES,saved.base.length,
+                         SPI_FLASH_MMAP_DATA,&previous,&mapping)!=ESP_OK) {
+    report("cache map failed, using full refresh");
+    return false;
+  }
+  bool ok=sensorDelta.capture(static_cast<const uint8_t *>(previous),pixels,saved.base.gray());
+  spi_flash_munmap(mapping);
+  return ok;
+}
+
 bool receive(WiFiClient &client, uint8_t *out, size_t count, const char *stage) {
   auto result=readFrameBytes(client,out,count,millis,delay);
   report("%s %u/%u bytes in %lu ms %s",stage,unsigned(result.received),
@@ -178,13 +198,16 @@ bool receive(WiFiClient &client, uint8_t *out, size_t count, const char *stage) 
   return !result.error;
 }
 
-Failure download(Header &h) {
+Failure download(Header &h, RefreshPolicy &policy) {
   WiFiClient client;
   HTTPClient http;
   http.setConnectTimeout(5000);
   http.setTimeout(8000);
   http.setReuse(false);
   if (!http.begin(client,config.url)) return {"URL",0};
+  const char *keys[]={"X-WS-Partial-Sensors","X-WS-Full-Minutes"};
+  http.collectHeaders(keys,2);
+  http.addHeader("X-WS-Refresh","1");
   http.addHeader("Authorization",String("Bearer ")+config.token);
   int code=http.GET();
   report("HTTP %d bytes=%d",code,http.getSize());
@@ -197,13 +220,16 @@ Failure download(Header &h) {
   else if (checksum(pixels,h.length)!=h.crc) failed={"CRC",1,true};
   else {
     const char *names[]={"live","pattern","gray4","mixed"};
-    report("frame verified mode=%s sensor_minutes=%u",names[h.mode],h.minutes);
+    policy=h.mode==GRAY4 ? LEGACY_REFRESH :
+        parsePolicy(http.header(keys[0]).c_str(),http.header(keys[1]).c_str());
+    report("frame verified mode=%s sensor_minutes=%u partial_sensor_updates=%u full_refresh_minutes=%u",
+           names[h.mode],h.minutes,policy.sensors,policy.minutes);
   }
   http.end();
   return failed;
 }
 
-Failure fetch(Header &h) {
+Failure fetch(Header &h, RefreshPolicy &policy) {
   report("Wi-Fi connecting");
   WiFi.persistent(false);
   WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
@@ -221,7 +247,7 @@ Failure fetch(Header &h) {
   }
   report("Wi-Fi connected RSSI=%d",WiFi.RSSI());
   // Every request starts at byte zero since the snapshot may have changed.
-  return fetchFrame([&h]() { return download(h); }, [](Failure failed) {
+  return fetchFrame([&h,&policy]() { return download(h,policy); }, [](Failure failed) {
     if (WiFi.status()!=WL_CONNECTED) return false;
     report("retry after %s code=%d",failed.stage,failed.detail);
     delay(250);
@@ -235,7 +261,7 @@ unsigned localClock(time_t now) {
   return local.tm_hour*100+local.tm_min;
 }
 
-bool show(unsigned current, bool full) {
+bool show(unsigned current, bool full, SensorDelta *readings) {
   bool gray=saved.base.gray();
   // Break in the connection: put an X beside the date on cached frames.
   if (saved.offline) {
@@ -253,15 +279,18 @@ bool show(unsigned current, bool full) {
     if (gray) panel.writeImage_4G(pixels,2,0,0,800,480);
     else panel.writeImageForFullRefresh(pixels,0,0,800,480);
   } else {
-    // MIXED is a hardware trial. The actual glass holds its shades while
-    // both mono controller planes get identical values outside the clock.
+    // Both planes match outside the clock and the optional sensor windows.
     if (gray) monoReference(pixels);
-    stamp(pixels,false,saved.previous);
+    prepareMono(pixels,saved.previous,readings);
     panel.writeImageForFullRefresh(pixels,0,0,800,480);
-    stamp(pixels,false,current);
+    prepareMono(pixels,current,readings);
     panel.writeImagePart(pixels,16,32,800,480,16,32,128,416);
+    if (readings) {
+      for (unsigned y : SENSOR_Y)
+        panel.writeImagePart(pixels,SENSOR_X,y,800,480,SENSOR_X,y,SENSOR_WIDTH,SENSOR_HEIGHT);
+    }
   }
-  return finishPanel(full);
+  return finishPanel(full,readings!=nullptr);
 }
 
 void sleepFor(uint64_t us) {
@@ -297,12 +326,13 @@ void setup() {
     sleepFor(300000000ULL);
   }
   bool cached=restoreFrame();
-  bool changed=false;
+  bool baseChanged=false, readingsChanged=false;
   const bool wasOffline=saved.offline;
   uint32_t now=time(nullptr);
   if (!cached || now<1735689600 || now>=saved.nextSync) {
     Header h={};
-    Failure failure=fetch(h);
+    RefreshPolicy policy=LEGACY_REFRESH;
+    Failure failure=fetch(h,policy);
     WiFi.disconnect(true,false);
     WiFi.mode(WIFI_OFF);
     if (!failure.stage) {
@@ -310,9 +340,13 @@ void setup() {
       struct timeval tv={time_t(h.epoch),0};
       settimeofday(&tv,nullptr);
       now=h.epoch;
-      changed=!cached || h.mode!=saved.base.mode || h.crc!=saved.base.crc;
+      bool changed=!cached || h.mode!=saved.base.mode || h.crc!=saved.base.crc;
+      readingsChanged=changed && cached && !wasOffline && h.mode==saved.base.mode &&
+                      policy.sensors && saved.policy.sensors && sensorsOnly();
       bool stored=!changed || storeFrame(h);
       if (!stored) report("frame cache write failed");
+      baseChanged=!stored || (changed && !readingsChanged);
+      saved.policy=policy;
       saved.base=h;
       saved.magic=stored ? MAGIC : 0;
       saved.offline=false;
@@ -330,18 +364,21 @@ void setup() {
   }
   // Snapshot mode keeps the timestamp of the last successful contact.
   uint32_t shownAt=time(nullptr);
-  bool full=needsFull(cached,saved.partials,changed,wasOffline!=saved.offline,
-                      saved.base.mode,saved.offline);
+  const char *reason=saved.history.fullReason(shownAt,saved.policy,saved.base.mode,
+                    cached,baseChanged,wasOffline!=saved.offline,saved.offline);
+  bool full=reason!=nullptr;
   unsigned current=localClock(saved.base.mode==GRAY4 ? saved.base.epoch : shownAt);
-  if (full || current!=saved.previous) {
-    report("mode %u, %04u, %s, battery ADC %u mV",saved.base.mode,current,
-                  full ? "full":"partial",analogReadMilliVolts(9));
-    if (!show(current,full)) {
+  if (full || readingsChanged || current!=saved.previous) {
+    report("mode %u, %04u, %s reason=%s prior_partials=%u battery ADC %u mV",
+           saved.base.mode,current,full ? "full":"partial",
+           full ? reason : (readingsChanged ? "clock+sensors":"clock"),
+           saved.history.partials,analogReadMilliVolts(9));
+    if (!show(current,full,readingsChanged && !full ? &sensorDelta : nullptr)) {
       report("check panel power, pins and BUSY");
       saved.magic=0;
       sleepFor(300000000ULL);
     }
-    saved.partials=full ? 0 : saved.partials+1;
+    saved.history.record(shownAt,full);
     saved.previous=current;
   }
   timeval tv;
