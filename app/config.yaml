@@ -1,0 +1,33 @@
+name: Weather Station
+slug: weather_station
+version: "1.1.2"
+description: Local Czech weather dashboard for the ESPink 7.5 inch e-paper display
+arch: [amd64, aarch64]
+startup: application
+boot: auto
+init: false
+homeassistant_api: true
+ports:
+  8099/tcp: 8099
+ports_description:
+  8099/tcp: Local dashboard and ESPink frames (HTTP)
+options:
+  indoor_temperature: sensor.indoor_temperature
+  indoor_humidity: sensor.indoor_humidity
+  outdoor_temperature: sensor.outdoor_temperature
+  outdoor_humidity: sensor.outdoor_humidity
+  weather: weather.forecast_home
+  sensor_minutes: 15
+  forecast_minutes: 60
+  mode: live
+  display_token: ""
+schema:
+  indoor_temperature: str
+  indoor_humidity: str
+  outdoor_temperature: str
+  outdoor_humidity: str
+  weather: str
+  sensor_minutes: int(1,60)
+  forecast_minutes: int(15,360)
+  mode: list(live|pattern|gray4|mixed)
+  display_token: password

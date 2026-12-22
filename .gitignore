@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.zip
+.pio/
+firmware/include/secrets.h
+options.json
+*.bin
+.cache/
+/.github/modernize/.runtime/
+/output/icons/
+*.bundle
