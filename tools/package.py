@@ -11,7 +11,7 @@ app = ["__init__.py", ".dockerignore", "config.yaml", "Dockerfile", "requirement
        "server/source.py", "server/frames.py", "server/battery.py", "server/__main__.py"]
 project = [*notices, "LICENSES/Adafruit-GFX.txt", "LICENSES/Adafruit-BusIO.txt",
            "LICENSES/Apache-2.0.txt", "LICENSES/LGPL-2.1.txt",
-           "README.md", "docs/architecture.md", "docs/espink.md", "CHANGELOG.md",
+           "README.md", "20261223_211540.jpg", "docs/architecture.md", "docs/espink.md", "CHANGELOG.md",
            ".gitignore", "requirements.txt", "render.py", "firmware/platformio.ini",
            "firmware/requirements.txt", "tools/release.py", "tests/test_release.py",
            "firmware/partitions.csv", "firmware/include/digits.h", "firmware/include/frame.h",

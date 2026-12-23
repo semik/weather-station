@@ -1,6 +1,10 @@
 # eInk Display Weather Station
 
-![Czech weather dashboard in mixed mode with sample readings](output/gray4-portrait.png)
+<p align="center">
+  <a href="20261223_211540.jpg">
+    <img src="20261223_211540.jpg" width="380" alt="LaskaKit e-paper weather station showing the time, indoor and outdoor readings, and a Czech weather forecast">
+  </a>
+</p>
 
 A Czech weather dashboard for Home Assistant. The portrait display shows the time and date, indoor and outdoor temperature and humidity, four six-hour forecasts and the next three days.
 
