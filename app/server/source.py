@@ -22,6 +22,8 @@ def validate(config):
     config.setdefault("partial_sensor_updates", False)
     config.setdefault("full_refresh_minutes", 6)
     config.setdefault("battery_reporting", False)
+    if not isinstance(config.setdefault("debug_display", False), bool):
+        raise ValueError("Invalid debug_display")
     low = config.setdefault("battery_low_percent", 20)
     recovery = config.setdefault("battery_recovery_percent", 30)
     prefix = config.setdefault("mqtt_discovery_prefix", "homeassistant")

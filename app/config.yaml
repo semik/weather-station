@@ -1,6 +1,6 @@
 name: Weather Station
 slug: weather_station
-version: "1.3.0"
+version: "1.3.2"
 description: Local Czech weather dashboard for the ESPink 7.5 inch e-paper display
 arch: [amd64, aarch64]
 startup: application
@@ -21,6 +21,7 @@ options:
   partial_sensor_updates: false
   full_refresh_minutes: 6
   battery_reporting: false
+  debug_display: false
   battery_low_percent: 20
   battery_recovery_percent: 30
   mqtt_discovery_prefix: homeassistant
@@ -37,6 +38,7 @@ schema:
   partial_sensor_updates: bool
   full_refresh_minutes: int(2,30)
   battery_reporting: bool
+  debug_display: bool
   battery_low_percent: int(0,99)
   battery_recovery_percent: int(1,100)
   mqtt_discovery_prefix: str

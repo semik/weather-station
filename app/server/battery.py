@@ -30,6 +30,17 @@ def percentage(mv):
     return 100
 
 
+def parse_report(value, sample_id):
+    """Only return fixed status labels and validated numbers for diagnostics."""
+    if not value and not sample_id:
+        return "missing", None
+    if not re.fullmatch("[0-9]{4}", value) or not 2500 <= int(value) <= 4500:
+        return "invalid_voltage", None
+    if not re.fullmatch("[0-9a-f]{16}", sample_id):
+        return "invalid_id", None
+    return "valid", int(value)
+
+
 def discovery(expiry):
     def component(key, name, device_class, field, unit=None):
         platform = "sensor" if unit else "binary_sensor"
@@ -66,6 +77,7 @@ class Sample:
 class BatteryMonitor:
     def __init__(self, config, api, path):
         self.api = api
+        self.debug = config.get("debug_display", False)
         self.path = Path(path)
         self.low = config["battery_low_percent"]
         self.recovery = config["battery_recovery_percent"]
@@ -107,15 +119,13 @@ class BatteryMonitor:
 
     def receive(self, value, sample_id, now):
         """Accept only authenticated frame reports. A GET retry has the same ID."""
-        if not re.fullmatch("[0-9]{4}", value) or not re.fullmatch("[0-9a-f]{16}", sample_id):
-            return
-        mv = int(value)
-        if not 2500 <= mv <= 4500:
-            return
+        status, mv = parse_report(value, sample_id)
+        if mv is None:
+            return status, None
         with self.lock:
             prev = self.sample
             if prev and prev.sample_id == sample_id:
-                return
+                return "duplicate", mv
             was_low = bool(prev and prev.low)
             level = percentage(mv)
             if was_low:
@@ -126,6 +136,7 @@ class BatteryMonitor:
             pending = low != was_low or bool(prev and prev.pending)
             self.sample = Sample(sample_id, mv, now, low, pending)
         self.wake.set()
+        return "accepted", mv
 
     def health(self, now):
         with self.lock:
@@ -172,12 +183,16 @@ class BatteryMonitor:
                 self._publish(self.topic, discovery(self.expiry), True)
                 self.discover_at = now + 6*3600
                 self.mqtt_status = "discovery_sent"
+                if self.debug:
+                    logging.info("Battery MQTT discovery sent to Home Assistant")
                 return True
             if s and s.sample_id != self.published and s.fresh(now, self.expiry):
                 self._publish(STATE_TOPIC, dict(voltage=s.mv/1000, percentage=percentage(s.mv),
                                                 low="ON" if s.low else "OFF"), False)
                 self.published = s.sample_id
                 self.mqtt_status = "published"
+                if self.debug:
+                    logging.info("Battery MQTT state sent to Home Assistant low=%s", s.low)
         except Exception as exc:
             _failure("MQTT publish", exc)
             self.mqtt_status = "error"

@@ -54,11 +54,11 @@ Each column shows the lowest and highest forecast temperatures, or one value if 
 
 Each six-hour column sums the available hourly precipitation in mm, including water equivalent for snow. Incomplete hourly data can give a partial total.
 
-Under **DALŠÍ DNY**, the three rows start tomorrow. Each shows the provider's full-day precipitation total between the icon and the temperatures. Both sections leave zero or unavailable amounts blank. A probability alone cannot tell us the amount.
+The three rows below the divider show the daily forecast starting tomorrow. Each shows the provider's full-day precipitation total between the icon and the temperatures. Both sections leave zero or unavailable amounts blank. A probability alone cannot tell us the amount.
 
 ## Battery reporting
 
-This feature supports one ESPink per app. Install app and firmware 1.3.0. In **Settings → Devices & services → MQTT**, confirm that Home Assistant is connected to the broker and discovery is enabled. Keep the existing Weather Station settings and change only these options. Save and restart the app.
+This feature supports one ESPink per app. Install app and firmware 1.3.0 or later. In **Settings → Devices & services → MQTT**, confirm that Home Assistant is connected to the broker and discovery is enabled. Keep the existing Weather Station settings and change only these options. Save and restart the app.
 
 ```yaml
 battery_reporting: true
@@ -83,7 +83,29 @@ The estimate interpolates between 3.30 V (0%), 3.60 V (10%), 3.70 V (20%), 3.80 
 
 Check the `battery` section of `/health`. It includes voltage, percentage, low status, last report time in UTC, staleness, notification delivery status and MQTT status. A missing measurement is unknown. A stale measurement remains visible here with `stale` true. MQTT entities expire after three sensor intervals or 15 minutes, whichever is longer. Turning reporting off stops updates. Previously discovered entities can remain in HA as unavailable.
 
-## Updating the local app to 1.3.0
+## Display diagnostics
+
+Set `debug_display: true` in the app configuration, save and restart. Open **Weather Station → Log**. Wait for the next network check, normally within `sensor_minutes`. The clock runs locally between checks. A sample log line follows.
+
+```text
+Display frame 2026-12-22T18:05:00+01:00 from=192.168.1.42 HTTP=200 bytes=96020 mode=mixed battery=accepted voltage=3.900V estimated=65%
+```
+
+The timestamp uses Prague time. HTTP 200 and the byte count describe the response prepared by the app. Only the board can confirm receipt and screen refresh. HTTP 401 means authentication failed. HTTP 503 means the app is still waiting for weather data.
+
+| Battery status | Meaning |
+|---|---|
+| `accepted` | New sample received. The percentage is estimated by the app. |
+| `duplicate` | Same sample ID as the last report, usually a download retry. |
+| `missing` | No battery headers. This can be older firmware, a manual frame request or an out-of-range ADC reading omitted by the firmware. |
+| `invalid_voltage` or `invalid_id` | Incomplete or invalid report. The app discarded it. |
+| `reporting_off` | Valid reading visible for debugging. MQTT and alerts remain disabled. |
+
+With debugging on, `/health` includes `last_frame` for the latest authenticated frame request since startup, even when there was no usable battery reading. It starts as null. Browser previews and health checks never update it. A manual download of `/frame.bin` does count. When battery reporting is enabled, successful MQTT service calls are logged separately.
+
+Set `debug_display: false` and restart to stop logging client IP addresses and readings. No Wi-Fi credentials, display tokens or sample IDs are needed for troubleshooting.
+
+## Updating the local app to 1.3.2
 
 Copy `weather-station-ha.zip` to `~/local_apps` on HA OS. Run these commands in the HA terminal to replace the app source and request an in-place update with a backup.
 
@@ -96,7 +118,7 @@ ha apps update local_weather_station --backup
 ha apps info local_weather_station | grep -E '^(version|state):'
 ```
 
-Expect version `1.3.0` and state `started`. Check `/health` and `/preview.png` on port 8099. Keep your existing settings and token. Older firmware continues to receive images without reporting voltage. For battery reporting, install the matching firmware using the application-only update in the project README.
+Expect version `1.3.2` and state `started`. Check `/health` and `/preview.png` on port 8099. Keep your existing settings and token. The layout update requires no firmware change. Voltage readings require ESPink firmware 1.3.0 or later.
 
 ## Troubleshooting
 

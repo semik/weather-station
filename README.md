@@ -4,7 +4,7 @@ For **LaskaKit ESPink v3.6, ESP32-S3, GDEY075T7**. The 480 × 800 portrait dashb
 
 ![Mixed mode full refresh with sample readings](output/gray4-portrait.png)
 
-Version 1.3.0 adds optional MQTT battery sensors and a persistent low-battery notification. For an existing installation, [update the HA app](app/DOCS.md#updating-the-local-app-to-130), [flash the application-only firmware](#update-an-existing-weather-station), then [enable battery reporting](app/DOCS.md#battery-reporting). Your [sensor and refresh settings](app/DOCS.md#five-minute-readings) can stay unchanged.
+Version 1.3.2 removes the daily forecast heading and gives the three rows more space. [Update the HA app](app/DOCS.md#updating-the-local-app-to-132) without changing the firmware or [refresh settings](app/DOCS.md#five-minute-readings). For [display diagnostics](app/DOCS.md#display-diagnostics), enable `debug_display` to see frame requests in the app log and `/health`. For [battery reporting](app/DOCS.md#battery-reporting) use [firmware 1.3.0 or later](#update-an-existing-weather-station).
 
 ## First install the Home Assistant app
 
@@ -138,7 +138,7 @@ All GET requests use either HTTP Basic with username `display` or a Bearer token
 
 The little-endian header `<4sBBHIII` holds WST1 magic, mode, polling minutes, reserved zero, Unix seconds, payload length and payload CRC32. Rows use high bits first. Monochrome uses 48,000 bytes and grayscale uses 96,000 bytes. Zero means black. The ESP32 stamps its own glyphs in the 128 × 416 rectangle at (16, 32). Changed base images rotate through 20 flash slots. The previous time, slot and counters live in RTC memory between sleeps. The CCW clock image is rebuilt into controller memory on each wake.
 
-Firmware 1.3.0 samples GPIO 9 sixteen times before enabling Wi-Fi or the display, applies the [LaskaKit divider factor](https://github.com/LaskaKit/ESPink/blob/main/README.md) of 1.769388 to the median and sends `X-WS-Battery-MV` with `X-WS-Battery-ID` on authenticated frame requests. Readings outside 2500–4500 mV are omitted. Each network wake has a random 16-digit hexadecimal ID shared by its retries. The app ignores these headers when reporting is disabled.
+Firmware 1.3.0 samples GPIO 9 sixteen times before enabling Wi-Fi or the display, applies the [LaskaKit divider factor](https://github.com/LaskaKit/ESPink/blob/main/README.md) of 1.769388 to the median and sends `X-WS-Battery-MV` with `X-WS-Battery-ID` on authenticated frame requests. Readings outside 2500–4500 mV are omitted. Each network wake has a random 16-digit hexadecimal ID shared by its retries. The app ignores these headers when both reporting and diagnostics are disabled.
 
 When enabled, a separate worker stores the last sample and alert state in `/data/battery.json`. It sends retained discovery to `homeassistant/device/weather_station_espink/config` at startup, after MQTT errors and every six hours. Fresh measurements go to `weather_station/espink/battery` without retention. Failed HA service calls are retried in the background. No additional ESPink connection or screen refresh is required.
 

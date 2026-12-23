@@ -31,9 +31,10 @@ class BatteryTests(unittest.TestCase):
         legacy = options()
         validate(legacy)
         self.assertFalse(legacy["battery_reporting"])
+        self.assertFalse(legacy["debug_display"])
         for override in (dict(battery_reporting="true"), dict(battery_low_percent=-1),
                          dict(battery_low_percent=30), dict(battery_recovery_percent=101),
-                         dict(mqtt_discovery_prefix="bad/#")):
+                         dict(mqtt_discovery_prefix="bad/#"), dict(debug_display="false")):
             with self.assertRaises(ValueError):
                 validate({**legacy, **override})
 
@@ -140,6 +141,76 @@ class BatteryTests(unittest.TestCase):
         self.addCleanup(http.server_close)
         self.addCleanup(http.shutdown)
         return f"http://127.0.0.1:{http.server_port}/"
+
+    def test_display_debug(self):
+        config = dict(self.config, debug_display=True, mode="mixed")
+        battery = BatteryMonitor(config, self.api, self.path)
+        cache = Mock()
+        cache.snapshot.return_value = (SAMPLE, [], [])
+        base = self.start(handler(config, cache, battery))
+        sample_id = "1234567890abcdef"
+        report = {"X-WS-Battery-MV": "3900", "X-WS-Battery-ID": sample_id}
+
+        def get(path="frame.bin", headers=None, token=TOKEN):
+            req = Request(base+path, headers={"Authorization": "Bearer "+token, **(headers or {})})
+            with urlopen(req, timeout=3) as res:
+                return res.read()
+
+        def last():
+            return json.loads(get("health"))["last_frame"]
+
+        with patch("app.server.__main__.time.time", return_value=NOW), self.assertLogs(level="INFO") as logs:
+            get("preview.png", report)
+            with self.assertRaises(HTTPError) as err:
+                get(headers=report, token="wrong-secret")
+            self.assertEqual(err.exception.code, 401)
+            self.assertIsNone(last())
+            expected = get()
+            self.assertEqual(last()["battery_status"], "missing")
+            self.assertEqual(get(headers=report), expected)
+            frame = last()
+            self.assertEqual(frame["battery_status"], "accepted")
+            self.assertEqual((frame["voltage"], frame["percentage"]), (3.9, 65))
+            self.assertEqual(frame["frame_bytes"], 96020)
+            self.assertNotIn(sample_id, str(frame))
+            battery.process(NOW)
+            battery.process(NOW+2)
+            get(headers=report)
+            self.assertEqual(last()["battery_status"], "duplicate")
+            get(headers={**report, "X-WS-Battery-ID": "invalid-secret"})
+            self.assertEqual(last()["battery_status"], "invalid_id")
+            get(headers={**report, "X-WS-Battery-MV": "bad-secret"})
+            self.assertEqual(last()["battery_status"], "invalid_voltage")
+            cache.snapshot.return_value = (SAMPLE, ["missing"]*6, [])
+            with self.assertRaises(HTTPError) as err:
+                get()
+            self.assertEqual(err.exception.code, 503)
+        lines = "\n".join(logs.output)
+        for expected in ("HTTP=401", "HTTP=503", "from=127.0.0.1", "battery=duplicate",
+                         "battery=accepted voltage=3.900V estimated=65%", "MQTT state sent"):
+            self.assertIn(expected, lines)
+        for secret in (TOKEN, sample_id, "wrong-secret", "bad-secret", "invalid-secret", "Bearer"):
+            self.assertNotIn(secret, lines)
+
+    def test_debug_independent_of_mqtt(self):
+        cache = Mock()
+        cache.snapshot.return_value = (SAMPLE, [], [])
+        for debug in (False, True):
+            config = dict(self.config, battery_reporting=False, debug_display=debug)
+            base = self.start(handler(config, cache))
+            headers = {"Authorization": "Bearer "+TOKEN, "X-WS-Battery-MV": "3700",
+                       "X-WS-Battery-ID": "1"*16}
+            with self.assertLogs(level="INFO") if debug else self.assertNoLogs(level="INFO"):
+                with urlopen(Request(base+"frame.bin", headers=headers), timeout=3) as response:
+                    self.assertEqual(len(response.read()), 48020)
+                with urlopen(Request(base+"health", headers=headers), timeout=3) as response:
+                    health = json.load(response)
+            self.assertEqual(health["battery"], {"enabled": False})
+            if debug:
+                self.assertEqual(health["last_frame"]["battery_status"], "reporting_off")
+                self.assertEqual(health["last_frame"]["voltage"], 3.7)
+            else:
+                self.assertNotIn("last_frame", health)
 
     def test_frame_auth_legacy_and_blocked_mqtt(self):
         started, release = threading.Event(), threading.Event()

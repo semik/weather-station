@@ -111,7 +111,7 @@ class RenderTests(unittest.TestCase):
             after = renderer.render(dict(self.data, daily=wet))
             changes = ImageChops.difference(before, after)
             for i in range(3):
-                y = 670 + 51*i
+                y = 649 + 60*i
                 area = (189, y-24, 284, y+5)
                 self.assertIsNotNone(changes.crop(area).getbbox())
                 changes.paste(0, area)

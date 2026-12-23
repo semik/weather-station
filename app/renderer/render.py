@@ -146,7 +146,6 @@ class Dashboard:
         for char in value:
             self.text(x, baseline, char, 18, 800, "l")
             x += width(char, 18, 800) + 1.5
-        return x
 
     def symbol(self, name, x, y, size):
         glyph = icon(name, size*S, self.mono)
@@ -154,10 +153,6 @@ class Dashboard:
 
     def line(self, x, y, x2, y2, thickness=1, color=0):
         self.draw.line((round(x*S), y*S, x2*S, y2*S), fill=color, width=thickness*S)
-
-    def heading(self, y, label):
-        end = self.label(26, y, label)
-        self.line(end+14, y-7, 454, y-7, color=self.secondary)
 
     def sensor(self, x, caption, symbol, values):
         label_width = sum(width(c, 18, 800) + 1.5 for c in caption)
@@ -222,9 +217,9 @@ class Dashboard:
         for i, (start, row) in enumerate(periods):
             self.period(75 + i*110, start, row)
 
-        self.heading(626, "DALŠÍ DNY")
+        self.line(26, 605, 454, 605, color=self.secondary)
         for i, (day, row) in enumerate(daily):
-            y = 670 + 51*i
+            y = 649 + 60*i
             self.text(26, y, WEEK[day.weekday()], 26, 630, "l")
             self.symbol(row.get("condition"), 160, y-9, 47)
             self.precipitation(280, y-2, row, 88, "r")
