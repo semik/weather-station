@@ -3,7 +3,7 @@ import argparse
 import json
 import math
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -21,8 +21,10 @@ SIZE = (480, 800)
 CLOCK = (32, 16, 448, 144)  # left, top, right, bottom, exclusive end
 S = 3  # supersampling
 MISSING = "—"
-PRIORITY = ("exceptional", "lightning-rainy", "lightning", "hail",
-            "snowy-rainy", "snowy", "pouring", "rainy")
+SEVERE_OR_SNOW = ("exceptional", "lightning-rainy", "lightning", "hail",
+                  "snowy-rainy", "snowy")
+PRIORITY = SEVERE_OR_SNOW + ("pouring", "rainy")
+DAYTIME = range(6, 18)
 
 
 def local_time(value):
@@ -72,6 +74,30 @@ def precipitation_label(amount):
     return "<0,1 mm" if amount < 0.1 else f"{number(amount, 1)} mm"
 
 
+def daily_condition(daytime, fallback):
+    """Choose one icon from daytime hours, keeping the provider's 24-hour totals."""
+    counts = Counter(row["condition"] for row in daytime if row.get("condition"))
+    for condition in SEVERE_OR_SNOW:
+        if condition in counts or condition == fallback:
+            return condition
+
+    mm = math.fsum(row["precipitation"] for row in daytime if row.get("precipitation") is not None)
+    rain = mm >= 0.5 or counts["rainy"] + counts["pouring"] >= 2
+    sun = counts["sunny"] or counts["partlycloudy"]
+    if rain:
+        if sun:
+            return "partlycloudy-rainy"
+        return "pouring" if counts["pouring"] else "rainy"
+    if sun:
+        return "partlycloudy" if counts["partlycloudy"] or counts["cloudy"] else "sunny"
+
+    # A few overcast hours cannot rule out rain later in the day.
+    if sum(counts.values()) == len(DAYTIME):
+        return next((name for name, _ in counts.most_common()
+                     if name not in ("rainy", "pouring")), fallback)
+    return fallback
+
+
 def forecast(data, now):
     # Key by UTC instant so the two autumn 02:00 readings remain distinct.
     hours = {local_time(row["datetime"]).astimezone(timezone.utc): row
@@ -95,7 +121,15 @@ def forecast(data, now):
     daily = []
     for i in range(1, 4):
         day = now.date() + timedelta(days=i)
-        daily.append((day, days.get(day, {})))
+        # Look beyond the four visible periods. Never modify cached HA rows.
+        slots = (datetime.combine(day, time(h), PRAGUE).astimezone(timezone.utc)
+                 for h in DAYTIME)
+        daytime = [hours[slot] for slot in slots if slot in hours]
+        row = days.get(day, {})
+        condition = daily_condition(daytime, row.get("condition"))
+        if condition != row.get("condition"):
+            row = dict(row, condition=condition)
+        daily.append((day, row))
     return periods, daily
 
 

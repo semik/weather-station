@@ -11,11 +11,10 @@ from app.renderer.icons import icon
 from app.renderer.render import S, font, palette
 
 WEATHER = (
-    "sunny", "partlycloudy", "clear-night",
-    "cloudy", "fog", "exceptional",
-    "rainy", "pouring", "hail",
-    "snowy", "snowy-rainy", "lightning-rainy",
-    "lightning", "windy", "windy-variant",
+    "sunny", "partlycloudy", "cloudy", "clear-night",
+    "partlycloudy-rainy", "rainy", "pouring", "hail",
+    "snowy", "snowy-rainy", "lightning-rainy", "lightning",
+    "windy", "windy-variant", "fog", "exceptional",
 )
 SENSORS = {"home": 29, "trees": 29, "drop": 25}
 OUT = ROOT / "output" / "icons"
@@ -27,18 +26,19 @@ def glyph(name, size, mono):
 
 
 def sheet(mono):
-    image = Image.new("L", (720, 1040), 255)
+    rows = [WEATHER[i:i+4] for i in range(0, len(WEATHER), 4)] + [tuple(SENSORS)]
+    image = Image.new("L", (960, 66 + len(rows)*162), 255)
     draw = ImageDraw.Draw(image)
     draw.text((24, 44), "Weather Station", font=font(10, 800), fill=0, anchor="ls")
-    draw.text((696, 43), "Black & white" if mono else "Four shades of gray",
+    draw.text((936, 43), "Black & white" if mono else "Four shades of gray",
               font=font(6, 650), fill=0, anchor="rs")
-    for i, name in enumerate((*WEATHER, *SENSORS)):
-        row, col = divmod(i, 3)
-        x, y = 120 + col*240, 66 + row*162
-        if not col:
-            draw.line((24, y, 696, y), fill=0 if row in (0, 5) else 170)
-        image.paste(glyph(name, 104, mono), (x-52, y+12))
-        draw.text((x, y+141), name, font=font(7, 650), fill=0, anchor="ms")
+    for row, names in enumerate(rows):
+        y = 66 + row*162
+        draw.line((24, y, 936, y), fill=0 if row in (0, len(rows)-1) else 170)
+        for col, name in enumerate(names):
+            x = (2*col+1)*image.width//(2*len(names))
+            image.paste(glyph(name, 104, mono), (x-52, y+12))
+            draw.text((x, y+141), name, font=font(7, 650), fill=0, anchor="ms")
     return palette(image, mono)
 
 

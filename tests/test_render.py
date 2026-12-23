@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 from app.renderer.render import (
-    CLOCK, ROOT, SIZE, Dashboard, clock_image, date_label,
+    CLOCK, ROOT, SIZE, Dashboard, clock_image, daily_condition, date_label,
     degrees, export, forecast, local_time, number, precipitation_label, summarize,
 )
 
@@ -116,6 +116,80 @@ class RenderTests(unittest.TestCase):
                 self.assertIsNotNone(changes.crop(area).getbbox())
                 changes.paste(0, area)
             self.assertIsNone(changes.getbbox())
+
+    def test_thursday_showers(self):
+        day = dict(datetime="2026-12-24", condition="partlycloudy",
+                   precipitation=11.2, templow=3, temperature=8)
+        hourly = [dict(datetime=f"2026-12-24T{hour:02}:00+01:00", condition=kind,
+                       temperature=5, precipitation=mm)
+                  for hour, kind, mm in [(0, "rainy", 2.4), (6, "rainy", 8.1),
+                                         (12, "partlycloudy", 0), (19, "rainy", 0.7)]]
+        data = dict(now="2026-12-23T21:15+01:00", hourly=hourly, daily=[day])
+        periods, days = forecast(data, local_time(data["now"]))
+        self.assertEqual([r.get("condition") for _, r in periods],
+                         [None, "rainy", "rainy", "partlycloudy"])
+        self.assertEqual(day["condition"], "partlycloudy")  # Cache remains untouched.
+        self.assertEqual(days[0][1], dict(day, condition="partlycloudy-rainy"))
+
+        # Compare with an explicit combined symbol outside the visible six-hour periods.
+        data["now"] = "2026-12-23T01:00+01:00"
+        for mono in (False, True):
+            renderer = Dashboard(mono)
+            actual = renderer.render(data)
+            expected = renderer.render(dict(data, hourly=[], daily=[days[0][1]]))
+            self.assertEqual(actual.tobytes(), expected.tobytes())
+            dry = renderer.render(dict(data, hourly=[]))
+            diff = ImageChops.difference(actual, dry)
+            self.assertIsNotNone(diff.getbbox())
+            diff.paste(0, (135, 615, 185, 665))
+            self.assertIsNone(diff.getbbox())
+
+    def test_daily_rain_thresholds_and_priority(self):
+        sun = dict(condition="sunny", precipitation_probability=100)
+        rain = dict(condition="rainy")
+        for hours, expected in [
+            ([sun, dict(rain, precipitation=0.49)], "sunny"),
+            ([sun, dict(rain, precipitation=0.5)], "partlycloudy-rainy"),
+            ([rain, rain, sun], "partlycloudy-rainy"),
+            ([rain, rain], "rainy"),
+            ([dict(precipitation=0.2), dict(precipitation=0.3)], "rainy"),
+            ([rain, dict(condition="pouring")], "pouring"),
+            ([dict(condition="cloudy")]*11 + [sun], "partlycloudy"),
+            ([dict(condition="partlycloudy")], "partlycloudy"),
+        ]:
+            with self.subTest(hours=hours):
+                self.assertEqual(daily_condition(hours, "cloudy"), expected)
+        for kind in ("exceptional", "lightning", "lightning-rainy", "hail", "snowy", "snowy-rainy"):
+            self.assertEqual(daily_condition([sun, rain, rain, dict(condition=kind)], "sunny"), kind)
+            self.assertEqual(daily_condition([sun, rain, rain], kind), kind)
+
+    def test_daily_partial_hours_and_fallback(self):
+        cloudy = dict(condition="cloudy")
+        self.assertEqual(daily_condition([], "rainy"), "rainy")
+        self.assertEqual(daily_condition([cloudy]*11, "rainy"), "rainy")
+        self.assertEqual(daily_condition([cloudy]*12, "rainy"), "cloudy")
+        self.assertEqual(daily_condition([dict(condition="sunny")], "rainy"), "sunny")
+        self.assertEqual(daily_condition([dict(condition="rainy")], "fog"), "fog")
+        self.assertIsNone(daily_condition([], None))
+
+    def test_daily_local_boundaries_and_duplicates(self):
+        for date in ("2026-03-29", "2026-10-25"):
+            midnight = local_time(date)
+            def hour(h, kind, mm=0):
+                stamp = midnight.replace(hour=h).astimezone(timezone.utc)
+                return dict(datetime=stamp.isoformat(), condition=kind, precipitation=mm)
+            outside = [hour(5, "rainy", 2), hour(18, "rainy", 3)]
+            data = dict(daily=[dict(datetime=date, condition="rainy", precipitation=5)])
+            for index in (1, 2, 3):
+                now = midnight - timedelta(days=index)
+                def result(rows):
+                    return forecast(dict(data, hourly=outside + rows), now)[1][index-1][1]
+                self.assertEqual(result([hour(12, "sunny")])["condition"], "sunny")
+                for h in (6, 17):
+                    trace = hour(h, "rainy", 0.3)
+                    self.assertEqual(result([trace, trace, hour(12, "sunny")])["condition"], "sunny")
+                row = result([hour(6, "rainy"), hour(17, "rainy"), hour(12, "sunny")])
+                self.assertEqual((row["condition"], row["precipitation"]), ("partlycloudy-rainy", 5))
 
     def test_forecast_column_bounds(self):
         for mono in (True, False):

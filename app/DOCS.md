@@ -66,6 +66,12 @@ Save and start the app. Open `http://192.168.1.10:8099/preview.png` and sign in 
 
 The last two options apply to minute clocks. The example uses an experimental 20-minute interval. Return to 6 if shadows appear. Restart the app after changes. The ESPink picks them up at its next sync.
 
+## Daily forecasts
+
+The three daily icons use hourly forecasts from 06:00 up to 18:00 Prague time. At least 0.5 mm of daytime precipitation or two rainy hours count as rain. If sunny or partly cloudy spells are also forecast, the icon shows sun, cloud and rain together. Snow and severe weather take priority.
+
+With incomplete hourly data, the app uses the available evidence for rain or sunshine and otherwise keeps Home Assistant's daily icon. Temperatures and precipitation totals cover the entire day, including overnight.
+
 ## Optional battery reporting
 
 With a battery connected and firmware 1.3.0 or later, enable MQTT discovery in HA and set `battery_reporting: true`. Match `mqtt_discovery_prefix` to your MQTT integration.

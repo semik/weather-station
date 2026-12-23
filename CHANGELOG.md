@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.3
+
+- Daily icons now reflect daytime weather, including a combined sun, cloud and rain icon for changeable days. Temperatures and precipitation totals still cover the whole day.
+
 ## 1.3.2
 
 - Added separate Home Assistant and ESPink downloads with SHA-256 checksums.

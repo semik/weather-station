@@ -31,13 +31,14 @@ def icon(kind, size, mono=False):
                 disk(x + dx*r, y + dy*r, radius*r - inset, fill)
             draw.rectangle(scaled([(x - 14*r, y - 12*r), (x + 14*r, y-inset)]), fill)
 
-    def sun(x, y, radius, rays=range(8)):
+    def sun(x, y, radius, rays=range(8), ray_length=7):
         disk(x, y, radius, INK)
         disk(x, y, radius - 4, PAPER)
         for i in rays:
             dx, dy = cos(i*tau/8), sin(i*tau/8)
-            line((x+(radius+6)*dx, y+(radius+6)*dy),
-                 (x+(radius+13)*dx, y+(radius+13)*dy))
+            start = radius + 6
+            line((x+start*dx, y+start*dy),
+                 (x+(start+ray_length)*dx, y+(start+ray_length)*dy))
 
     if kind == "home":
         line((5, 28), (32, 6), (59, 28), width=5)
@@ -75,6 +76,11 @@ def icon(kind, size, mono=False):
     elif kind == "partlycloudy":
         sun(40, 23, 10, (0, 1, 5, 6, 7))
         cloud(26, 56, 0.94, PAPER)
+    elif kind == "partlycloudy-rainy":
+        sun(42, 21, 9, (0, 1, 5, 6, 7), ray_length=4)
+        cloud(24, 43, 0.80, shade)
+        for x, y in ((12, 54), (24, 57), (36, 54)):
+            line((x+2, y-5), (x-2, y+4))
     elif kind == "cloudy":
         cloud(38, 41, 0.88, shade)
         cloud(26, 54, 0.98, PAPER)

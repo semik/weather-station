@@ -1,6 +1,6 @@
 name: Weather Station
 slug: weather_station
-version: "1.3.2"
+version: "1.3.3"
 description: Local Czech weather dashboard for the ESPink 7.5 inch e-paper display
 arch: [amd64, aarch64]
 startup: application
