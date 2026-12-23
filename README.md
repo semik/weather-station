@@ -6,6 +6,12 @@ A Czech weather dashboard for Home Assistant. The portrait display shows the tim
 
 The ESPink connects only to your local network. Home Assistant can fetch forecasts from the internet. Partial refreshes let the clock advance every minute without flashing the whole screen.
 
+## Downloads
+
+- [Home Assistant app](https://github.com/semik/weather-station/releases/latest/download/weather-station-ha.zip)
+- [ESPink v3.6 firmware and USB tools](https://github.com/semik/weather-station/releases/latest/download/weather-station-firmware.zip)
+- [SHA-256 checksums](https://github.com/semik/weather-station/releases/latest/download/SHA256SUMS)
+
 ## Hardware
 
 - [Good Display GDEY075T7 7.5″ 800 × 480 e-paper display, four shades of gray](https://www.laskakit.cz/good-display-gdey075t7-7-5--800x480-epaper-displej-grayscale/)
@@ -22,9 +28,3 @@ The ESPink connects only to your local network. Home Assistant can fetch forecas
 ## Licence
 
 Original code and documentation © 2026 Jan Tomášek, [MIT](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the font and libraries.
-
-Share `weather-station-source.zip` and `weather-station-ha.zip`. Keep compiled firmware local until the grayscale driver's redistribution terms are clear.
-
-```sh
-python3 tools/package.py --source-only
-```

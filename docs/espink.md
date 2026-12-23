@@ -1,15 +1,15 @@
 # Installing firmware on the ESPink
 
-Check the [Home Assistant app](../app/DOCS.md) preview first. For a Git checkout or `weather-station-source.zip`, [build the firmware](#build-the-firmware) first. If you already have a local `weather-station.zip` with firmware, start below.
+Check the [Home Assistant app](https://github.com/semik/weather-station/blob/develop/app/DOCS.md) preview first. Download [weather-station-firmware.zip](https://github.com/semik/weather-station/releases/latest/download/weather-station-firmware.zip) for the ESPink v3.6 and GDEY075T7.
 
 ## USB setup
 
 ```sh
-unzip weather-station.zip
-cd weather-station
+unzip weather-station-firmware.zip
+cd weather-station-firmware
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install 'esptool>=4.8,<5' pyserial
+python -m pip install -r requirements.txt
 python -m serial.tools.list_ports -v
 ```
 
@@ -38,13 +38,13 @@ python -m esptool --chip esp32s3 --port "$PORT" -b 460800 verify_flash 0 ../espi
 **This replaces the bootloader, partition table, settings and firmware.** Proceed only with a verified backup, an ESPink v3.6 with at least 8 MB flash, and both Secure Boot and flash encryption disabled.
 
 ```sh
-python -m esptool --chip esp32s3 --port "$PORT" -b 460800 write_flash 0x0 output/espink-v36.bin
+python -m esptool --chip esp32s3 --port "$PORT" -b 460800 write_flash 0x0 espink-v36.bin
 ```
 
 ## Provision Wi-Fi and the display token
 
 ```sh
-python tools/provision.py "$PORT" "$HA_IP"
+python provision.py "$PORT" "$HA_IP"
 ```
 
 Enter your 2.4 GHz Wi-Fi credentials and the app's display token. Press RESET once if prompted. Repeat provisioning when credentials change.
@@ -52,7 +52,7 @@ Enter your 2.4 GHz Wi-Fi credentials and the app's display token. Press RESET on
 ## Monitor the display
 
 ```sh
-python tools/monitor.py "$PORT" --follow
+python monitor.py "$PORT" --follow
 ```
 
 Look for `frame verified` and `panel refresh complete`. Stop with Ctrl+C before using the serial port again.
@@ -62,7 +62,7 @@ Look for `frame verified` and `panel refresh complete`. Stop with Ctrl+C before 
 **Only for boards already running this project's firmware.** The app-only image at `0x10000` preserves your settings.
 
 ```sh
-python -m esptool --chip esp32s3 --port "$PORT" -b 460800 write_flash 0x10000 output/espink-v36-app.bin
+python -m esptool --chip esp32s3 --port "$PORT" -b 460800 write_flash 0x10000 espink-v36-app.bin
 ```
 
 ## Restore the original firmware
@@ -73,17 +73,22 @@ Use the verified backup from the same board. This replaces Weather Station and i
 python -m esptool --chip esp32s3 --port "$PORT" -b 460800 write_flash 0x0 ../espink-original.bin
 ```
 
-## Build the firmware
+## Build from source
 
-From the repository root, build both `weather-station.zip` and `weather-station-ha.zip`.
+Use a Git checkout or the firmware ZIP's `source/` directory.
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install platformio
+python -m pip install platformio==6.2.0
 pio run -d firmware
 python tools/merge.py
-python tools/package.py
 ```
 
-Keep the compiled images and `weather-station.zip` local while the [driver licence](../THIRD_PARTY_NOTICES.md#firmware) is unresolved. Continue with [USB setup](#usb-setup) from the `pip install` line.
+Both images are in `output/`. To relink with a modified Arduino core, copy the contents of `arduino-esp32/` from the source bundle into your build's PlatformIO `packages/framework-arduinoespressif32/` directory, then clean, rebuild and merge.
+
+```sh
+pio run -d firmware -t clean
+pio run -d firmware
+python tools/merge.py
+```

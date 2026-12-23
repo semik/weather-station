@@ -13,6 +13,7 @@ project = [*notices, "LICENSES/Adafruit-GFX.txt", "LICENSES/Adafruit-BusIO.txt",
            "LICENSES/Apache-2.0.txt", "LICENSES/LGPL-2.1.txt",
            "README.md", "docs/architecture.md", "docs/espink.md", "CHANGELOG.md",
            ".gitignore", "requirements.txt", "render.py", "firmware/platformio.ini",
+           "firmware/requirements.txt", "tools/release.py", "tests/test_release.py",
            "firmware/partitions.csv", "firmware/include/digits.h", "firmware/include/frame.h",
            "firmware/include/schedule.h", "firmware/include/receive.h", "firmware/include/sensors.h",
            "firmware/src/main.cpp", "firmware/include/battery.h", "tests/check_sensors.cpp",
@@ -42,8 +43,6 @@ def main():
     files = project.copy()
     if not args.source_only:
         files.extend(["output/espink-v36.bin", "output/espink-v36-app.bin"])
-        print("Keep weather-station.zip local pending driver licence clarification. "
-              "Use --source-only for distribution.")
     with ZipFile(root / archive, "w", ZIP_DEFLATED) as z:
         add_app(z, "weather-station/app/")
         for name in files:

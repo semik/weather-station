@@ -10,9 +10,9 @@ The [MIT licence](LICENSE) covers Weather Station's original code and documentat
 
 ## Firmware
 
-**Before publishing firmware binaries**, confirm redistribution terms for Jean-Marc Zingg's [GxEPD2_4G 1.0.9](https://github.com/ZinggJM/GxEPD2_4G/tree/de006169dba1d905f618d70423f0e1a9215b20c7). The pinned revision has no clear project-wide licence. Its README credits Good Display for the grayscale waveform. The separate GxEPD2 repository has its own licence.
+The firmware uses Jean-Marc Zingg's [GxEPD2_4G 1.0.9](https://github.com/ZinggJM/GxEPD2_4G/tree/de006169dba1d905f618d70423f0e1a9215b20c7). The driver credits Good Display for the grayscale waveform. Weather Station's MIT grant excludes this third-party driver.
 
-The source archive contains build instructions. PlatformIO fetches the display driver and other firmware dependencies at build time. The Home Assistant app runs independently of them.
+The firmware ZIP includes the Manrope notice in `LICENSES/OFL.txt`. PlatformIO fetches the display driver and other firmware dependencies at build time. The Home Assistant app runs independently of them.
 
 | Component | Terms | Copy in the project archive |
 |---|---|---|
@@ -21,7 +21,7 @@ The source archive contains build instructions. PlatformIO fetches the display d
 | [Adafruit GFX 1.11.11](https://github.com/adafruit/Adafruit-GFX-Library/tree/1.11.11) | BSD-2-Clause | `LICENSES/Adafruit-GFX.txt` |
 | [Adafruit BusIO](https://github.com/adafruit/Adafruit_BusIO) | MIT | `LICENSES/Adafruit-BusIO.txt` |
 
-For a binary release, also check the exact linked components and the source and relinking requirements in section 6 of the [LGPL 2.1](https://github.com/espressif/arduino-esp32/blob/2.0.17/LICENSE.md). These notices alone do not establish permission to redistribute a firmware image.
+The firmware uses Arduino-ESP32 under the [LGPL 2.1](https://github.com/espressif/arduino-esp32/blob/2.0.17/LICENSE.md) or later. The firmware ZIP includes the corresponding Arduino core and library sources in `source/arduino-esp32/` and rebuild instructions in `README.md`.
 
 ## Design references
 

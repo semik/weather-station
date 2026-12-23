@@ -2,7 +2,7 @@
 
 ## Install on Home Assistant OS
 
-Copy `weather-station-ha.zip` to your HA host, replacing `192.168.1.10` with its LAN address. From a Git checkout, [build the ZIP](#build-the-app-zip-from-git) first.
+Download [weather-station-ha.zip](https://github.com/semik/weather-station/releases/latest/download/weather-station-ha.zip) or [build it from Git](#build-the-app-zip-from-git). Copy it to HA using your host's LAN address.
 
 ```sh
 scp weather-station-ha.zip root@192.168.1.10:local_apps/

@@ -2,6 +2,7 @@
 
 ## 1.3.2
 
+- Added separate Home Assistant and ESPink downloads with SHA-256 checksums.
 - Removed the daily forecast heading and increased the spacing between rows.
 
 ## 1.3.1
